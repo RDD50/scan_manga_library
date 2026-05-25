@@ -572,7 +572,7 @@ class LibraryScreenState extends State<LibraryScreen> {
                     : ListView.separated(
                         padding: const EdgeInsets.all(12),
                         itemCount: visiblePages.length,
-                        separatorBuilder: (_, index2) => const SizedBox(height: 8),
+                        separatorBuilder: (_, _) => const SizedBox(height: 8),
                         itemBuilder: (context, index) {
                           final page = visiblePages[index];
 
@@ -731,7 +731,7 @@ class HistoryScreenState extends State<HistoryScreen> {
                     : ListView.separated(
                         padding: const EdgeInsets.all(12),
                         itemCount: pages.length,
-                        separatorBuilder: (_, index2) => const SizedBox(height: 8),
+                        separatorBuilder: (_, _) => const SizedBox(height: 8),
                         itemBuilder: (context, index) {
                           final page = pages[index];
 
