@@ -28,6 +28,7 @@ jobs:
       - name: Generate Android platform files
         run: |
           flutter create --platforms=android --project-name scan_manga_library .
+          rm -rf test
 
       - name: Add Android internet permission
         run: |
@@ -50,4 +51,3 @@ jobs:
         with:
           name: ScanMangaLibrary-debug-apk
           path: build/app/outputs/flutter-apk/app-debug.apk
-

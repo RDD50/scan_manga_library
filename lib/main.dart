@@ -539,7 +539,7 @@ class LibraryScreenState extends State<LibraryScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
             child: DropdownButtonFormField<String>(
-              value: filter,
+              initialValue: filter,
               decoration: const InputDecoration(
                 labelText: 'Filtrer',
                 border: OutlineInputBorder(),
@@ -572,7 +572,7 @@ class LibraryScreenState extends State<LibraryScreen> {
                     : ListView.separated(
                         padding: const EdgeInsets.all(12),
                         itemCount: visiblePages.length,
-                        separatorBuilder: (_, __) => const SizedBox(height: 8),
+                        separatorBuilder: (_, index2) => const SizedBox(height: 8),
                         itemBuilder: (context, index) {
                           final page = visiblePages[index];
 
@@ -731,7 +731,7 @@ class HistoryScreenState extends State<HistoryScreen> {
                     : ListView.separated(
                         padding: const EdgeInsets.all(12),
                         itemCount: pages.length,
-                        separatorBuilder: (_, __) => const SizedBox(height: 8),
+                        separatorBuilder: (_, index2) => const SizedBox(height: 8),
                         itemBuilder: (context, index) {
                           final page = pages[index];
 
