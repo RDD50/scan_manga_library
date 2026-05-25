@@ -125,6 +125,30 @@ class StorageService {
     await savePages(pages);
   }
 
+  Future<void> replacePageUrl({
+    required String oldUrl,
+    required String newUrl,
+    required String newTitle,
+  }) async {
+    final pages = await loadPages();
+    final index = pages.indexWhere((page) => page.url == oldUrl);
+
+    if (index < 0) {
+      return;
+    }
+
+    final existing = pages[index];
+
+    pages[index] = existing.copyWith(
+      title: newTitle.trim().isEmpty ? existing.title : newTitle,
+      url: newUrl,
+      status: existing.status == 'À lire' ? 'En cours' : existing.status,
+      lastOpenedAt: DateTime.now().toIso8601String(),
+    );
+
+    await savePages(pages);
+  }
+
   Future<void> deletePage(String url) async {
     final pages = await loadPages();
     pages.removeWhere((page) => page.url == url);
@@ -170,10 +194,12 @@ class HomeScreen extends StatefulWidget {
 class HomeScreenState extends State<HomeScreen> {
   HomeTab currentTab = HomeTab.browser;
   String currentUrl = 'https://www.google.com';
+  String? openedFromLibraryUrl;
 
-  void openUrl(String url) {
+  void openUrl(String url, {String? libraryUrl}) {
     setState(() {
       currentUrl = normalizeUrl(url);
+      openedFromLibraryUrl = libraryUrl;
       currentTab = HomeTab.browser;
     });
   }
@@ -186,16 +212,17 @@ class HomeScreenState extends State<HomeScreen> {
       case HomeTab.browser:
         body = BrowserScreen(
           initialUrl: currentUrl,
+          libraryEntryUrl: openedFromLibraryUrl,
         );
         break;
       case HomeTab.library:
         body = LibraryScreen(
-          onOpenUrl: openUrl,
+          onOpenUrl: (url) => openUrl(url, libraryUrl: url),
         );
         break;
       case HomeTab.history:
         body = HistoryScreen(
-          onOpenUrl: openUrl,
+          onOpenUrl: (url) => openUrl(url, libraryUrl: url),
         );
         break;
     }
@@ -230,10 +257,12 @@ class HomeScreenState extends State<HomeScreen> {
 
 class BrowserScreen extends StatefulWidget {
   final String initialUrl;
+  final String? libraryEntryUrl;
 
   const BrowserScreen({
     super.key,
     required this.initialUrl,
+    required this.libraryEntryUrl,
   });
 
   @override
@@ -248,6 +277,7 @@ class BrowserScreenState extends State<BrowserScreen> {
 
   String currentUrl = '';
   String currentTitle = 'Page web';
+  String? trackedLibraryUrl;
   int progress = 0;
 
   @override
@@ -255,6 +285,7 @@ class BrowserScreenState extends State<BrowserScreen> {
     super.initState();
 
     currentUrl = normalizeUrl(widget.initialUrl);
+    trackedLibraryUrl = widget.libraryEntryUrl;
     urlController.text = currentUrl;
 
     webViewController = WebViewController()
@@ -277,18 +308,28 @@ class BrowserScreenState extends State<BrowserScreen> {
           },
           onPageFinished: (url) async {
             final title = await webViewController.getTitle();
+            final cleanTitle = title?.trim().isNotEmpty == true
+                ? title!.trim()
+                : url;
 
             if (!mounted) return;
             setState(() {
               currentUrl = url;
               urlController.text = url;
-              currentTitle = title?.trim().isNotEmpty == true
-                  ? title!.trim()
-                  : url;
+              currentTitle = cleanTitle;
               progress = 100;
             });
 
-            await storage.updateLastOpened(url);
+            if (trackedLibraryUrl != null) {
+              await storage.replacePageUrl(
+                oldUrl: trackedLibraryUrl!,
+                newUrl: url,
+                newTitle: cleanTitle,
+              );
+              trackedLibraryUrl = url;
+            } else {
+              await storage.updateLastOpened(url);
+            }
           },
         ),
       )
@@ -303,6 +344,7 @@ class BrowserScreenState extends State<BrowserScreen> {
 
     if (newUrl != currentUrl) {
       currentUrl = newUrl;
+      trackedLibraryUrl = widget.libraryEntryUrl;
       urlController.text = newUrl;
       webViewController.loadRequest(Uri.parse(newUrl));
     }
@@ -319,6 +361,7 @@ class BrowserScreenState extends State<BrowserScreen> {
     setState(() {
       currentUrl = url;
       urlController.text = url;
+      trackedLibraryUrl = null;
     });
 
     await webViewController.loadRequest(Uri.parse(url));
@@ -369,6 +412,8 @@ class BrowserScreenState extends State<BrowserScreen> {
 
     await storage.addOrUpdatePage(page);
 
+    trackedLibraryUrl = currentUrl;
+
     if (!mounted) return;
     showMessage(context, 'Page ajoutée à la bibliothèque.');
   }
@@ -378,49 +423,53 @@ class BrowserScreenState extends State<BrowserScreen> {
     return SafeArea(
       child: Column(
         children: [
-          AppBar(
-            title: const Text('Scan Manga Library'),
-            actions: [
-              IconButton(
-                tooltip: 'Sauvegarder',
-                onPressed: saveCurrentPage,
-                icon: const Icon(Icons.bookmark_add_outlined),
-              ),
-            ],
-          ),
+          if (progress < 100)
+            LinearProgressIndicator(value: progress / 100),
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+            padding: const EdgeInsets.fromLTRB(8, 6, 8, 4),
             child: Row(
               children: [
                 Expanded(
-                  child: TextField(
-                    controller: urlController,
-                    keyboardType: TextInputType.url,
-                    textInputAction: TextInputAction.go,
-                    onSubmitted: (_) => goToUrl(),
-                    decoration: const InputDecoration(
-                      labelText: 'Coller une URL',
-                      hintText: 'https://exemple.com',
-                      border: OutlineInputBorder(),
-                      isDense: true,
+                  child: SizedBox(
+                    height: 44,
+                    child: TextField(
+                      controller: urlController,
+                      keyboardType: TextInputType.url,
+                      textInputAction: TextInputAction.go,
+                      onSubmitted: (_) => goToUrl(),
+                      style: const TextStyle(fontSize: 14),
+                      decoration: const InputDecoration(
+                        labelText: 'URL',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                      ),
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
                 IconButton.filled(
                   tooltip: 'Ouvrir',
                   onPressed: goToUrl,
                   icon: const Icon(Icons.arrow_forward),
                 ),
+                const SizedBox(width: 4),
+                IconButton.filledTonal(
+                  tooltip: 'Ajouter',
+                  onPressed: saveCurrentPage,
+                  icon: const Icon(Icons.bookmark_add_outlined),
+                ),
               ],
             ),
           ),
-          if (progress < 100)
-            LinearProgressIndicator(value: progress / 100),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+          SizedBox(
+            height: 42,
             child: Row(
               children: [
+                const SizedBox(width: 6),
                 IconButton(
                   tooltip: 'Retour',
                   onPressed: () async {
@@ -444,11 +493,14 @@ class BrowserScreenState extends State<BrowserScreen> {
                   onPressed: () => webViewController.reload(),
                   icon: const Icon(Icons.refresh),
                 ),
-                const Spacer(),
-                FilledButton.icon(
-                  onPressed: saveCurrentPage,
-                  icon: const Icon(Icons.bookmark_add),
-                  label: const Text('Ajouter'),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    currentTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 13),
+                  ),
                 ),
               ],
             ),
