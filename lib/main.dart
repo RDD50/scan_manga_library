@@ -195,12 +195,20 @@ class HomeScreenState extends State<HomeScreen> {
   HomeTab currentTab = HomeTab.browser;
   String currentUrl = 'https://www.google.com';
   String? openedFromLibraryUrl;
+  bool readerMode = false;
 
   void openUrl(String url, {String? libraryUrl}) {
     setState(() {
       currentUrl = normalizeUrl(url);
       openedFromLibraryUrl = libraryUrl;
       currentTab = HomeTab.browser;
+      readerMode = false;
+    });
+  }
+
+  void setReaderMode(bool value) {
+    setState(() {
+      readerMode = value;
     });
   }
 
@@ -213,6 +221,8 @@ class HomeScreenState extends State<HomeScreen> {
         body = BrowserScreen(
           initialUrl: currentUrl,
           libraryEntryUrl: openedFromLibraryUrl,
+          readerMode: readerMode,
+          onReaderModeChanged: setReaderMode,
         );
         break;
       case HomeTab.library:
@@ -229,28 +239,31 @@ class HomeScreenState extends State<HomeScreen> {
 
     return Scaffold(
       body: body,
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: currentTab.index,
-        onDestinationSelected: (index) {
-          setState(() {
-            currentTab = HomeTab.values[index];
-          });
-        },
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.public),
-            label: 'Navigateur',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.bookmarks),
-            label: 'Bibliothèque',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.history),
-            label: 'Historique',
-          ),
-        ],
-      ),
+      bottomNavigationBar: readerMode && currentTab == HomeTab.browser
+          ? null
+          : NavigationBar(
+              selectedIndex: currentTab.index,
+              onDestinationSelected: (index) {
+                setState(() {
+                  currentTab = HomeTab.values[index];
+                  readerMode = false;
+                });
+              },
+              destinations: const [
+                NavigationDestination(
+                  icon: Icon(Icons.public),
+                  label: 'Navigateur',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.bookmarks),
+                  label: 'Bibliothèque',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.history),
+                  label: 'Historique',
+                ),
+              ],
+            ),
     );
   }
 }
@@ -258,11 +271,15 @@ class HomeScreenState extends State<HomeScreen> {
 class BrowserScreen extends StatefulWidget {
   final String initialUrl;
   final String? libraryEntryUrl;
+  final bool readerMode;
+  final void Function(bool value) onReaderModeChanged;
 
   const BrowserScreen({
     super.key,
     required this.initialUrl,
     required this.libraryEntryUrl,
+    required this.readerMode,
+    required this.onReaderModeChanged,
   });
 
   @override
@@ -279,6 +296,8 @@ class BrowserScreenState extends State<BrowserScreen> {
   String currentTitle = 'Page web';
   String? trackedLibraryUrl;
   int progress = 0;
+
+  bool get readerMode => widget.readerMode;
 
   @override
   void initState() {
@@ -418,96 +437,168 @@ class BrowserScreenState extends State<BrowserScreen> {
     showMessage(context, 'Page ajoutée à la bibliothèque.');
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      child: Column(
-        children: [
-          if (progress < 100)
-            LinearProgressIndicator(value: progress / 100),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(8, 6, 8, 4),
-            child: Row(
-              children: [
-                Expanded(
-                  child: SizedBox(
-                    height: 44,
-                    child: TextField(
-                      controller: urlController,
-                      keyboardType: TextInputType.url,
-                      textInputAction: TextInputAction.go,
-                      onSubmitted: (_) => goToUrl(),
-                      style: const TextStyle(fontSize: 14),
-                      decoration: const InputDecoration(
-                        labelText: 'URL',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                        contentPadding: EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 8,
-                        ),
+  Future<void> saveProgressNow() async {
+    if (trackedLibraryUrl == null) {
+      await saveCurrentPage();
+      return;
+    }
+
+    await storage.replacePageUrl(
+      oldUrl: trackedLibraryUrl!,
+      newUrl: currentUrl,
+      newTitle: currentTitle,
+    );
+
+    trackedLibraryUrl = currentUrl;
+
+    if (!mounted) return;
+    showMessage(context, 'Progression mise à jour.');
+  }
+
+  Widget compactTopBar() {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (progress < 100) LinearProgressIndicator(value: progress / 100),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 6, 8, 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: SizedBox(
+                  height: 42,
+                  child: TextField(
+                    controller: urlController,
+                    keyboardType: TextInputType.url,
+                    textInputAction: TextInputAction.go,
+                    onSubmitted: (_) => goToUrl(),
+                    style: const TextStyle(fontSize: 13),
+                    decoration: const InputDecoration(
+                      labelText: 'URL',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 7,
                       ),
                     ),
                   ),
                 ),
-                const SizedBox(width: 6),
-                IconButton.filled(
+              ),
+              const SizedBox(width: 6),
+              SizedBox(
+                width: 42,
+                height: 42,
+                child: IconButton.filled(
                   tooltip: 'Ouvrir',
                   onPressed: goToUrl,
                   icon: const Icon(Icons.arrow_forward),
                 ),
-                const SizedBox(width: 4),
-                IconButton.filledTonal(
+              ),
+              const SizedBox(width: 4),
+              SizedBox(
+                width: 42,
+                height: 42,
+                child: IconButton.filledTonal(
                   tooltip: 'Ajouter',
                   onPressed: saveCurrentPage,
                   icon: const Icon(Icons.bookmark_add_outlined),
                 ),
-              ],
+              ),
+            ],
+          ),
+        ),
+        SizedBox(
+          height: 38,
+          child: Row(
+            children: [
+              const SizedBox(width: 4),
+              IconButton(
+                tooltip: 'Retour',
+                onPressed: () async {
+                  if (await webViewController.canGoBack()) {
+                    await webViewController.goBack();
+                  }
+                },
+                icon: const Icon(Icons.arrow_back),
+              ),
+              IconButton(
+                tooltip: 'Avancer',
+                onPressed: () async {
+                  if (await webViewController.canGoForward()) {
+                    await webViewController.goForward();
+                  }
+                },
+                icon: const Icon(Icons.arrow_forward),
+              ),
+              IconButton(
+                tooltip: 'Actualiser',
+                onPressed: () => webViewController.reload(),
+                icon: const Icon(Icons.refresh),
+              ),
+              IconButton(
+                tooltip: 'Mode lecture',
+                onPressed: () {
+                  widget.onReaderModeChanged(true);
+                },
+                icon: const Icon(Icons.fullscreen),
+              ),
+              IconButton(
+                tooltip: 'Sauver progression',
+                onPressed: saveProgressNow,
+                icon: const Icon(Icons.save_alt),
+              ),
+              Expanded(
+                child: Text(
+                  currentTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+              const SizedBox(width: 6),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Stack(
+        children: [
+          Column(
+            children: [
+              if (!readerMode) compactTopBar(),
+              Expanded(
+                child: WebViewWidget(controller: webViewController),
+              ),
+            ],
+          ),
+          if (readerMode)
+            Positioned(
+              top: 8,
+              right: 8,
+              child: FloatingActionButton.small(
+                heroTag: 'exitReaderMode',
+                onPressed: () {
+                  widget.onReaderModeChanged(false);
+                },
+                child: const Icon(Icons.fullscreen_exit),
+              ),
             ),
-          ),
-          SizedBox(
-            height: 42,
-            child: Row(
-              children: [
-                const SizedBox(width: 6),
-                IconButton(
-                  tooltip: 'Retour',
-                  onPressed: () async {
-                    if (await webViewController.canGoBack()) {
-                      await webViewController.goBack();
-                    }
-                  },
-                  icon: const Icon(Icons.arrow_back),
-                ),
-                IconButton(
-                  tooltip: 'Avancer',
-                  onPressed: () async {
-                    if (await webViewController.canGoForward()) {
-                      await webViewController.goForward();
-                    }
-                  },
-                  icon: const Icon(Icons.arrow_forward),
-                ),
-                IconButton(
-                  tooltip: 'Actualiser',
-                  onPressed: () => webViewController.reload(),
-                  icon: const Icon(Icons.refresh),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    currentTitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 13),
-                  ),
-                ),
-              ],
+          if (readerMode)
+            Positioned(
+              bottom: 8,
+              right: 8,
+              child: FloatingActionButton.small(
+                heroTag: 'saveProgressReaderMode',
+                onPressed: saveProgressNow,
+                child: const Icon(Icons.save_alt),
+              ),
             ),
-          ),
-          Expanded(
-            child: WebViewWidget(controller: webViewController),
-          ),
         ],
       ),
     );
@@ -647,6 +738,10 @@ class LibraryScreenState extends State<LibraryScreen> {
                                     ),
                                     const SizedBox(height: 4),
                                     Text('Statut : ${page.status}'),
+                                    if (page.lastOpenedAt.isNotEmpty)
+                                      Text(
+                                        'Dernière lecture : ${formatDate(page.lastOpenedAt)}',
+                                      ),
                                   ],
                                 ),
                               ),
@@ -894,4 +989,3 @@ void showMessage(BuildContext context, String message) {
     SnackBar(content: Text(message)),
   );
 }
-
